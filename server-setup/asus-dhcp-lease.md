@@ -3,16 +3,62 @@
 Use **DHCP reservations** for devices that need the same IPv4 address every time. For everyone else, an optional Asuswrt-Merlin script keeps the live lease table in RAM and saves a copy to JFFS. After a reboot or power outage, the router can recover those assignments before dnsmasq starts.
 
 > [!IMPORTANT]
-> **Already using the old `/jffs/dnsmasq.leases` symlink?** Follow [Migrate from the old symlink](#migrate-from-the-old-symlink). Leave the link and its target in place until the reboot. The old uninstall commands can leave a dangling link and cause dnsmasq to recreate an empty file.
+> **Already using the old `/jffs/dnsmasq.leases` symlink?** Go straight to [One-paste setup](#one-paste-setup). Leave the link and its target in place. Do not run the old uninstall commands.
 
 | What you need | Where to start |
 | --- | --- |
 | Fixed addresses for servers, printers or other known devices | [Reserve an address](#reserve-an-address) |
-| Recovery of unreserved leases on a new setup | [Prepare the router](#prepare-the-router), then [Fresh install](#fresh-install) |
-| Replace the original JFFS link without discarding the current leases | [Migrate from the old symlink](#migrate-from-the-old-symlink) |
+| Install snapshots or migrate the old symlink automatically | [One-paste setup](#one-paste-setup) |
+| Upload and edit the scripts yourself | [Prepare the router](#prepare-the-router), then [Fresh install](#fresh-install) or [Migrate from the old symlink](#migrate-from-the-old-symlink) |
 | Check the result or go back to standard DHCP | [Verify recovery](#verify-recovery) or [Remove the snapshot helper](#remove-the-snapshot-helper) |
 
 This guide assumes the ASUS router serves DHCP on the main LAN. On Windows, run `ipconfig /all` and check **DHCP Server** for your active adapter. If another device serves DHCP, configure reservations there. This guide covers LAN IPv4 addresses only.
+
+## One-paste setup
+
+Use this for a fresh install, an upgrade from the previous snapshot helper, or the original symlink. It assumes **Asuswrt-Merlin**, one standard main LAN IPv4 pool and the default lease path. Keep the old link and both lease files in place.
+
+1. Back up the router settings and [JFFS partition](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/wiki/JFFS#backing-up-the-jffs-partition). Under **Administration → System**, enable **JFFS custom scripts and configs** and set SSH to **LAN only**. Leave **Format JFFS partition at next boot** set to **No**.
+2. Connect as the router administrator, for example with `ssh admin@192.168.1.1`. Use your own username and LAN IP. If the old link is active, expect a brief pause in DNS and DHCP while dnsmasq restarts. Leave the SSH session open.
+3. Paste the entire block into the **router's SSH prompt**. It downloads the [installer](./install-merlin-lease-cache.sh) and [helper](./merlin-lease-cache.sh) from a specific commit and checks both SHA-256 hashes before running them. The router needs HTTPS access to GitHub, `curl` and `openssl`.
+
+```sh
+sh <<'MERLIN_DHCP'
+set -eu
+umask 077
+d=/tmp/merlin-dhcp.$$
+mkdir "$d"
+trap 'rm -f "$d/merlin-lease-cache.sh" "$d/install-merlin-lease-cache.sh"; rmdir "$d"' 0
+base=https://raw.githubusercontent.com/Mxlted/Homelab/78933aa90e8fcead383d20f78ff79042c707ee8c/server-setup
+fetch() {
+    curl -q -fsSL --proto '=https' --max-time 45 "$base/$1" -o "$d/$1"
+    hash=$(openssl dgst -sha256 < "$d/$1")
+    [ "${hash##* }" = "$2" ] || { echo "Checksum failed for $1"; exit 1; }
+}
+fetch merlin-lease-cache.sh 545fa52b3d70f942db2059deab916f58302f58ed9f348a3c91513a5e41cd4785
+fetch install-merlin-lease-cache.sh 3e46bc50429e6f8afbcfe095cecdf96a77c1436ff3aa238069eb0508c6025883
+sh "$d/install-merlin-lease-cache.sh"
+MERLIN_DHCP
+```
+
+| What the installer finds | What happens |
+| --- | --- |
+| Original link to `/jffs/dnsmasq.leases` | Backs up the leases and hooks, seeds a snapshot and restarts dnsmasq once. [Before the new daemon starts](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/rc/services.c#L2342-L2368), it compares a full RAM copy with the final JFFS file byte for byte and replaces the link. The original JFFS file stays in place. |
+| Regular RAM lease file | Installs or updates the helper and hooks without restarting dnsmasq. On a repeat run it checks the current setup and ensures one scheduled job. |
+| Broken or unfamiliar link, conflicting job or unrecognized hook command involving leases | Stops for review. Keep the original files and resolve the reported conflict before trying again. |
+
+Wait for **Success** or **Already installed**. The snapshot count can be lower than the live count. During migration the installer checks each original address and client ID, including reserved entries. Later snapshots cover only [eligible dynamic IPv4 leases](#how-snapshots-work). A client can still release a lease or let it expire.
+
+**No router reboot is required for installation.** Skip the manual setup sections. To test a future reboot, note an unreserved wired client's MAC and IP, disconnect it without releasing the lease, reboot normally and [verify recovery](#verify-recovery) before reconnecting it. Disable SSH when finished.
+
+<details>
+<summary>If installation stops</summary>
+
+Keep the private backup directory printed during setup (`/jffs/merlin-lease-cache/backup-…`) and the original `/jffs/dnsmasq.leases`. The backup contains the initial raw lease table and copies of the files being replaced. A download or checksum failure stops before installation.
+
+If the original link is still active after a failed migration, the installer tries to restore its hook and cron changes. If the switch already happened, it leaves the new RAM file and hooks in place because clients may already have joined. Check `ls -l /var/lib/misc/dnsmasq.leases`, `cru l` and **System Log → General Log** for `lease-cache` messages. Avoid copying an older backup over a running lease table.
+
+</details>
 
 ## Reserve an address
 
@@ -55,7 +101,7 @@ Every five minutes, the helper refreshes the live table and checks for changes. 
 
 ## Prepare the router
 
-Complete these steps for both a fresh install and a migration.
+**Manual setup only.** Skip these steps if you used [One-paste setup](#one-paste-setup). The manual migration leaves the link active until a full router reboot and restores eligible dynamic IPv4 rows from the snapshot.
 
 1. Back up the router settings and [JFFS partition](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/wiki/JFFS#backing-up-the-jffs-partition) under **Administration → Restore/Save/Upload Setting**.
 2. Under **Administration → System**, enable **JFFS custom scripts and configs** and set SSH to **LAN only**. Leave **Format JFFS partition at next boot** set to **No**.
@@ -196,4 +242,4 @@ If you still use the original symlink and want to skip snapshots, save your rese
 
 The [ASUS lease viewer](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/httpd/web.c#L7968-L7996) reads a fixed path. The old symlink preserved that path, but every live rewrite went to flash. Dnsmasq [truncates the file](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/dnsmasq/src/lease.c#L304-L338) before [flushing the replacement data](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/dnsmasq/src/lease.c#L441-L446). A power cut in between can leave an incomplete file. The snapshot method keeps the previous copy in place while it prepares the next one.
 
-The reference model is the [GT-AXE16000 running Merlin 3006.102.9](https://sourceforge.net/projects/asuswrt-merlin/files/GT-AXE16000/Release/). The helper was tested in an isolated Linux network with BusyBox clients, simulated NVRAM and the release's dnsmasq 2.93 built with [Merlin's lease timer options](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/Makefile#L4218-L4228). Physical router startup and power loss have not been tested.
+The reference model is the [GT-AXE16000 running Merlin 3006.102.9](https://sourceforge.net/projects/asuswrt-merlin/files/GT-AXE16000/Release/). The installer and helper were tested in an isolated Linux network with BusyBox clients, simulated NVRAM and service control, and the release's dnsmasq 2.93 built with [Merlin's lease timer options](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/Makefile#L4218-L4228). Tests included an active symlink, a client joining during migration, a repeat run, a skipped hook and simulated loss of RAM. Physical router startup and power loss have not been tested.
