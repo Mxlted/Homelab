@@ -74,7 +74,7 @@ Docker Compose manifests for all self-hosted services.
 
 ### server-setup
 
-Infrastructure provisioning, service configuration, troubleshooting, and hardware maintenance.
+Infrastructure provisioning, service configuration, troubleshooting, and hardware maintenance. Download the [scripts and offline tools](./server-setup/scripts/) used by these guides.
 
 | File | Description |
 |------|-------------|

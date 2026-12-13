@@ -20,7 +20,7 @@ Use this for a fresh install, an upgrade from the previous snapshot helper, or t
 
 1. Back up the router settings and [JFFS partition](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/wiki/JFFS#backing-up-the-jffs-partition). Under **Administration → System**, enable **JFFS custom scripts and configs** and set SSH to **LAN only**. Leave **Format JFFS partition at next boot** set to **No**.
 2. Connect as the router administrator, for example with `ssh admin@192.168.1.1`. Use your own username and LAN IP. If the old link is active, expect a brief pause in DNS and DHCP while dnsmasq restarts. Leave the SSH session open.
-3. Paste the entire block into the **router's SSH prompt**. It downloads the [installer](./install-merlin-lease-cache.sh) and [helper](./merlin-lease-cache.sh) from a specific commit and checks both SHA-256 hashes before running them. The router needs HTTPS access to GitHub, `curl` and `openssl`.
+3. Paste the entire block into the **router's SSH prompt**. It downloads the [installer](./scripts/install-merlin-lease-cache.sh) and [helper](./scripts/merlin-lease-cache.sh) from a specific commit and checks both SHA-256 hashes before running them. The router needs HTTPS access to GitHub, `curl` and `openssl`.
 
 ```sh
 sh <<'MERLIN_DHCP'
@@ -80,7 +80,7 @@ The [default 24-hour lease](https://www.asus.com/support/faq/1011703/) is a reas
 **If you use VPN Fusion per-device policies, add reservations individually.** In 3006.102.9, [importing a CSV](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/www/Advanced_DHCP_Content.asp#L769-L881) replaces the list and clears VPN fields. [Applying the changes](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/www/Advanced_DHCP_Content.asp#L420-L436) can then rewrite those policies.
 
 1. Export your current reservations and keep the original CSV as a backup.
-2. Open [merlin-reservations.html](./merlin-reservations.html) on GitHub, choose **Download raw file**, and open the saved HTML file in your browser. It runs locally.
+2. Open [merlin-reservations.html](./scripts/merlin-reservations.html) on GitHub, choose **Download raw file**, and open the saved HTML file in your browser. It runs locally.
 3. With LAN-only SSH enabled, run `cat /var/lib/misc/dnsmasq.leases` on the router and paste only its output into the tool. Keep lease files and exports private.
 4. Load the original CSV or confirm that the list is empty. Enter the router IP, pool and rule limit shown on the router. Select recognized devices with stable MACs. Resolve conflicts before importing.
 5. Download the merged CSV. Check that it includes every original entry you want to keep. In **LAN → DHCP Server**, enable manual assignment, import it, review the complete list, then click **Apply**.
@@ -120,7 +120,7 @@ cru l
 
 Confirm JFFS is mounted with free space. Missing hooks or helper files are normal on a first install. If a hook is a symlink, an add-on manages it, or the helper paths or `HomelabLeases` job already exist, review that setup before changing anything.
 
-4. Open [merlin-lease-cache.sh](./merlin-lease-cache.sh) on GitHub and select **Download raw file**. Keep Unix LF line endings. From a **second terminal on your PC**, in the download directory, upload the file. Substitute your username and IP. The [`-O` option](https://man.openbsd.org/scp#O) works with modern OpenSSH clients on routers without SFTP.
+4. Open [merlin-lease-cache.sh](./scripts/merlin-lease-cache.sh) on GitHub and select **Download raw file**. Keep Unix LF line endings. From a **second terminal on your PC**, in the download directory, upload the file. Substitute your username and IP. The [`-O` option](https://man.openbsd.org/scp#O) works with modern OpenSSH clients on routers without SFTP.
 
 ```powershell
 scp -O .\merlin-lease-cache.sh admin@192.168.1.1:/jffs/scripts/merlin-lease-cache.sh
