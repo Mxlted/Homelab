@@ -29,14 +29,14 @@ umask 077
 d=/tmp/merlin-dhcp.$$
 mkdir "$d"
 trap 'rm -f "$d/merlin-lease-cache.sh" "$d/install-merlin-lease-cache.sh"; rmdir "$d"' 0
-base=https://raw.githubusercontent.com/Mxlted/Homelab/78933aa90e8fcead383d20f78ff79042c707ee8c/server-setup
+base=https://raw.githubusercontent.com/Mxlted/Homelab/08467ab98ed9e0864c3163e90da2297ea33df498/server-setup
 fetch() {
     curl -q -fsSL --proto '=https' --max-time 45 "$base/$1" -o "$d/$1"
     hash=$(openssl dgst -sha256 < "$d/$1")
     [ "${hash##* }" = "$2" ] || { echo "Checksum failed for $1"; exit 1; }
 }
 fetch merlin-lease-cache.sh 545fa52b3d70f942db2059deab916f58302f58ed9f348a3c91513a5e41cd4785
-fetch install-merlin-lease-cache.sh 3e46bc50429e6f8afbcfe095cecdf96a77c1436ff3aa238069eb0508c6025883
+fetch install-merlin-lease-cache.sh bf8efcd87cbbc38b3600b6942b73b7efff2db87dcf823b02f6129b568daf4e49
 sh "$d/install-merlin-lease-cache.sh"
 MERLIN_DHCP
 ```
@@ -53,6 +53,8 @@ Wait for **Success** or **Already installed**. The snapshot count can be lower t
 
 <details>
 <summary>If installation stops</summary>
+
+**Saw `command: not found` followed by `Required command unavailable: nvram`?** The first installer relied on a shell feature [disabled in Merlin's BusyBox configuration](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/busybox/config_base#L1024-L1035). It stopped before changing any leases or hooks. Leave the old link in place and copy the updated block above. A saved copy of the old block still downloads the old installer.
 
 Keep the private backup directory printed during setup (`/jffs/merlin-lease-cache/backup-…`) and the original `/jffs/dnsmasq.leases`. The backup contains the initial raw lease table and copies of the files being replaced. A download or checksum failure stops before installation.
 
