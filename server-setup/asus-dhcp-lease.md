@@ -29,7 +29,7 @@ umask 077
 d=/tmp/merlin-dhcp.$$
 mkdir "$d"
 trap 'rm -f "$d/merlin-lease-cache.sh" "$d/install-merlin-lease-cache.sh"; rmdir "$d"' 0
-base=https://raw.githubusercontent.com/Mxlted/Homelab/08467ab98ed9e0864c3163e90da2297ea33df498/server-setup
+base=https://raw.githubusercontent.com/Mxlted/Homelab/609182d193288eb1201eb771cb48ac8560c3c0f8/server-setup/scripts
 fetch() {
     curl -q -fsSL --proto '=https' --max-time 45 "$base/$1" -o "$d/$1"
     hash=$(openssl dgst -sha256 < "$d/$1")
