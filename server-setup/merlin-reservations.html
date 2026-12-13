@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>DHCP reservation builder · GT-AXE16000</title>
+<style>
+:root{color-scheme:light;--ink:#132d34;--muted:#52676f;--accent:#006c60;--line:#d6e1df;--paper:#fff;--bg:#f1f6f5;--mono:"Cascadia Code",Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+main{max-width:1100px;padding:25px 26px 38px;margin:auto}header,.between,section h2,.brand,.file,.check{display:flex;align-items:center;gap:11px}header,.between{justify-content:space-between}
+header{padding-bottom:19px;border-bottom:1px solid #c9d9d6;font-size:13px}.brand{font-weight:700;letter-spacing:.05em}.brand svg{color:var(--accent)}.privacy{display:flex;align-items:center;gap:7px;color:var(--muted)}.privacy:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent)}
+h1{font-size:clamp(27px,4vw,38px);letter-spacing:-.04em;margin:24px 0 4px;line-height:1.2}p{margin:0;color:var(--muted)}.intro{font-size:16px;margin-bottom:19px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}section{border-radius:14px;background:var(--paper);padding:21px;border:1px solid var(--line);min-width:0}
+h2{margin:0;font-size:18px;line-height:1.35;font-weight:650;letter-spacing:-.02em}.num{display:inline-grid;place-items:center;background:#e6f4ef;color:var(--accent);font:600 14px var(--mono);height:28px;width:28px;border-radius:8px;flex-shrink:0}section p{font-size:14px;margin:9px 0 12px}code,textarea,.mono{font-family:var(--mono)}code{color:#07594f;word-break:break-all;font-size:13px}button,input,textarea{font:inherit}button{background:var(--accent);border:1px solid var(--accent);border-radius:8px;font-size:14px;font-weight:600;color:white;padding:10px 16px;cursor:pointer}
+button:hover{filter:brightness(.93)}button:disabled{background:#e8efed;border-color:#e8efed;color:#586e70;cursor:default;filter:none}button.secondary{background:#fff;border:1px solid #bcd1cc;color:var(--accent);padding:7px 12px;font-size:13px}
+input:not([type=checkbox]),textarea{width:100%;color:var(--ink);font-size:14px;border:1px solid #b9cecb;border-radius:7px;padding:9px 11px}
+input:focus-visible,button:focus-visible,textarea:focus-visible{outline:3px solid #38ac98;outline-offset:2px}
+textarea{background:#f8fbfa;font:13px/1.65 var(--mono);resize:vertical;display:block;min-height:109px}input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);cursor:pointer;vertical-align:middle;margin:0;flex-shrink:0}input[type=checkbox]:disabled{cursor:default}
+.file{border:1px dashed #a9c4bf;padding:15px 12px;background:#f8fbfa;border-radius:8px;min-height:68px}.file span{min-width:0;overflow-wrap:anywhere;color:var(--muted);font-size:13px}.file button{white-space:nowrap}.check{font-size:14px;margin-top:13px;cursor:pointer}
+.fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:0 0 16px}.fields label{font-size:13px;font-weight:600;color:#355258}.fields input{font-weight:400;margin-top:5px;font-family:var(--mono)}
+.review{margin-top:16px}.scroll{overflow:auto;max-height:416px;border:1px solid var(--line);border-radius:9px}
+table{width:100%;text-align:left;border-spacing:0;white-space:nowrap;font-size:14px}th,td{padding:10px 12px}th{position:sticky;top:0;background:#ecf3f1;color:#425e63;font-weight:600;font-size:13px}td{border-top:1px solid #e6eeec}td.mono{font-size:13px}
+td.name{white-space:normal;max-width:220px;overflow-wrap:anywhere}td:last-child{font-size:13px;color:var(--muted)}td.frozen{color:#176d57}td.issue,.error{color:#923711}td:first-child,th:first-child{text-align:center;width:60px}
+tr:has(:checked){background:#edfaf6}.empty{text-align:center;padding:23px 12px;color:var(--muted);font-size:14px}.notice{padding:12px 15px;color:#74460b;background:#fff6e3;border-left:3px solid #c08424;margin:17px 0 0;font-size:14px}
+.status{margin:12px 0 0;font-size:14px;white-space:pre-line}.export{border-top:1px solid var(--line);padding-top:15px;margin-top:14px;flex-wrap:wrap}.export strong{font-size:15px}.hint{font-size:13px;color:var(--muted);margin:4px 0 0}
+footer{color:var(--muted);padding:16px 2px 0;font-size:13px}button:disabled.secondary{opacity:.65}
+@media(max-width:780px){main{padding:18px 14px}.grid{grid-template-columns:1fr}section{padding:16px}.fields{grid-template-columns:1fr 1fr}.brand{font-size:12px;letter-spacing:0}.privacy{font-size:12px}.intro{font-size:15px}.review .between{flex-wrap:wrap}h2{font-size:17px}}
+@media(max-width:720px){
+  table,tbody{display:block}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  tbody tr{display:grid;grid-template-columns:29px minmax(0,1fr) auto;gap:3px 6px;padding:12px;border-top:1px solid var(--line);align-items:center}
+  tbody tr:first-child{border-top:0}td,td:first-child{padding:0;border:0;width:auto}td:first-child{grid-row:1/4;grid-column:1}td.name{font-weight:600;max-width:none}
+  td:nth-child(4),td:last-child{grid-column:2/4;white-space:normal;overflow-wrap:anywhere}td:last-child{font-size:12px}
+}
+@media(max-width:425px){h1{font-size:25px}.brand svg{display:none}.between{gap:7px;flex-wrap:wrap}.fields input{font-size:13px!important}.file{flex-wrap:wrap}.brand{max-width:205px}.privacy{white-space:nowrap}.export button{width:100%}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="15" width="24" height="10" rx="3"/><path d="M6 15V4m16 11V4M6 20h3m2 0h3m5 0h3M10 6q4-4 8 0m-6 3q2-2 4 0"/></svg>ASUSWRT-MERLIN &nbsp;/&nbsp; GT-AXE16000</div><span class="privacy">Offline tool</span></header>
+<h1>Keep your current IP addresses</h1>
+<p class="intro">Turn selected IPv4 leases into reservations. Your data stays in this tab. Only you can apply changes on the router.</p>
+<div class="grid">
+<section>
+<div class="between"><h2><span class="num">1</span>Current leases</h2><button type="button" class="secondary" id="pickLeases">Open file</button></div>
+<p>Run <code>cat /var/lib/misc/dnsmasq.leases</code> over LAN SSH. Paste only the output below or open a saved copy.</p>
+<input type="file" hidden id="leaseFile" aria-label="Open leases from disk">
+<textarea autocomplete="off" spellcheck="false" id="leases" rows="4" aria-label="Current leases" placeholder="Paste the lease file here…"></textarea>
+</section>
+<section>
+<h2><span class="num">2</span>Existing reservations</h2>
+<p>In <b>LAN → DHCP Server</b>, export the current list first. Import replaces the full list. Keep the original CSV as your backup.</p>
+<div class="file"><button type="button" class="secondary" id="pickCSV">Open CSV</button><span id="csvName">Choose the router’s unedited export</span><input hidden type="file" id="csvFile" accept=".csv,text/csv" aria-label="Open original CSV"></div>
+<label class="check"><input type="checkbox" id="noCSV">My router has no existing reservations</label>
+</section>
+</div>
+<section class="review">
+<div class="between"><h2><span class="num">3</span>Choose devices</h2><button type="button" id="clear" class="secondary">Clear selections</button></div>
+<p>Use the pool and rule limit shown on your DHCP page. Select only familiar devices with stable MAC addresses. Local MACs can belong to virtual machines or phones that rotate addresses.</p>
+<div class="fields">
+<label>Router IP<input id="gateway" placeholder="e.g. 192.168.1.1" inputmode="decimal" autocomplete="off"></label>
+<label>Pool start<input id="low" placeholder="e.g. 192.168.1.2" inputmode="decimal" autocomplete="off"></label>
+<label>Pool end<input id="high" placeholder="e.g. 192.168.1.254" inputmode="decimal" autocomplete="off"></label>
+<label>Rule limit<input type="number" id="limit" min="1" step="1" placeholder="From router" autocomplete="off"></label>
+</div>
+<div class="scroll">
+<table aria-label="Current devices and saved reservations"><thead><tr><th>Keep</th><th>Device</th><th>IPv4</th><th>MAC address</th><th>Review</th></tr></thead><tbody id="rows"></tbody></table>
+<div class="empty" id="empty">Your leases and existing assignments will appear here.</div>
+</div>
+<p class="status" id="status" role="status" aria-live="polite"></p>
+<div class="notice"><b>Using per-device VPN Fusion rules?</b> Add the selected pairs by hand. On Merlin 3006.102.9 a CSV import can discard these policy fields.</div>
+<div class="between export"><div><strong id="count">0 saved · 0 selected</strong><p id="hint" class="hint">Existing DNS and hostname fields are preserved. New rows inherit LAN defaults.</p></div><button type="button" id="export" disabled>Download merged CSV</button></div>
+</section>
+<footer>For Merlin’s four-column main LAN CSV format. Review the full list on the router before pressing Apply. Files are processed locally and are never uploaded.</footer>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const header = 'MAC Address,IP Address,DNS,Hostname';
+let oldText = null, savedRows = [], eligible = [], selected = new Set(), canMerge = false, problem = '', pending = 0;
+let leaseRequest = 0, csvRequest = 0;
+function ipv4(s) {
+  if (!/^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/.test(s)) return -1;
+  const octets = s.split('.').map(Number);
+  if (octets.some(x => x > 255)) return -1;
+  return octets.reduce((x,y) => x*256+y,0);
+}
+function validMac(s) {
+  return /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(s) && !(parseInt(s.slice(0,2),16)&1) && s!=='00:00:00:00:00:00';
+}
+function parseCSV(text) {
+  const lines = text.replace(/^\uFEFF/,'').split(/\r?\n/);
+  if (lines.shift()!==header) throw Error('Choose the original four-column CSV from Merlin. The header did not match.');
+  const addresses=new Set(), macs=new Set(), output=[];
+  for (const [i,line] of lines.entries()) {
+    if(!line) continue;
+    const cols=line.split(','), [mac,ip,dns,name]=cols;
+    if (cols.length!==4 || !validMac(mac) || ipv4(ip)<=0 || (dns && ipv4(dns)<0) ||
+        (name && !/^[a-z0-9_][a-z0-9_.-]*$/i.test(name))) throw Error('Review row '+(i+2)+' of the original CSV. Unsupported value or missing field. No download was created.');
+    const key=mac.toUpperCase();
+    if(addresses.has(ip)||macs.has(key)) throw Error('The original CSV contains a duplicate MAC or IP. Resolve it on the router and export again.');
+    addresses.add(ip); macs.add(key); output.push({mac:key,ip,dns,name,raw:line});
+  }
+  return output;
+}
+function parseLeases(text) {
+  const output=[], macs=new Map(), ips=new Map(), seen=new Set();
+  let skipped=0;
+  for(const line of text.trim().split(/\r?\n/)){
+    if(!line) continue;
+    let fields=line.trim().split(/\s+/), [time,mac,ip,name]=fields;
+    if(fields.length!==5 || !/^\d+$/.test(time) || !validMac(mac) || ipv4(ip)<=0 || ipv4(ip)>=3758096384){skipped++;continue}
+    mac=mac.toUpperCase();
+    const key=mac+' '+ip;
+    if(seen.has(key)){skipped++;continue}
+    seen.add(key);
+    macs.set(mac,1+(macs.get(mac)||0)); ips.set(ip,1+(ips.get(ip)||0));
+    output.push({mac,ip,name:name==='*'?'':name,key});
+  }
+  output.sort((a,b)=>ipv4(a.ip)-ipv4(b.ip));
+  return {output,macs,ips,skipped};
+}
+function cell(tr,text,cls=''){
+  const td=tr.insertCell(); td.className=cls; td.textContent=text; return td;
+}
+function row(item,description,kind,choose){
+  const tr=$('rows').insertRow(), td=cell(tr,'');
+  if(choose) {
+    const box=document.createElement('input');
+    box.type='checkbox'; box.checked=selected.has(item.key);
+    box.setAttribute('aria-label','Reserve '+item.ip);
+    box.onchange=()=>{ if(box.checked)selected.add(item.key);else selected.delete(item.key); counts() };
+    td.append(box);
+  }else td.textContent=kind==='frozen'?'✓':'–';
+  cell(tr,item.name||'Unnamed','name');cell(tr,item.ip,'mono');cell(tr,item.mac,'mono');cell(tr,description,kind);
+}
+function counts(){
+  const n=savedRows.length+selected.size, limit=Number($('limit').value);
+  const over=Number.isInteger(limit)&&limit>0&&n>limit;
+  $('count').textContent=savedRows.length+' saved · '+selected.size+' selected'+(limit>0?' · '+n+' / '+limit+' rules':'');
+  $('count').className=over?'error':'';
+  $('hint').textContent=over?'Above the rule limit. Select fewer devices.':'Existing DNS and hostname fields are preserved. New rows inherit LAN defaults.';
+  $('export').disabled=!!pending || !canMerge || !selected.size || over;
+}
+function render(){
+  const data=parseLeases($('leases').value), messages=[];
+  const lo=ipv4($('low').value.trim()), hi=ipv4($('high').value.trim()), router=ipv4($('gateway').value.trim());
+  const lim=Number($('limit').value);
+  const poolOK=lo>0 && hi>=lo && hi<3758096384 && router>0 && router<3758096384;
+  const hasBase=$('noCSV').checked || oldText!==null;
+  let error=problem;
+  savedRows=[];eligible=[]; $('rows').replaceChildren();
+  try { if(oldText!==null) savedRows=parseCSV(oldText) } catch(e){ error=e.message }
+  const macs=new Map(savedRows.map(x=>[x.mac,x.ip])), ips=new Map(savedRows.map(x=>[x.ip,x.mac]));
+  let conflicts=0;
+  for(const item of data.output) {
+    const {mac,ip}=item;
+    if(macs.get(mac)===ip) continue;
+    if(macs.has(mac)||ips.has(ip)){row(item,'Conflicts with saved row','issue',false);conflicts++;continue}
+    if(data.macs.get(mac)>1||data.ips.get(ip)>1){row(item,'Conflicting leases','issue',false);conflicts++;continue}
+    if(ipv4(ip)===router){row(item,'Router IP','issue',false);continue}
+    if(poolOK && (ipv4(ip)<lo || ipv4(ip)>hi)){row(item,'Outside pool','issue',false);continue}
+    eligible.push(item);
+    row(item,(parseInt(mac.slice(0,2),16)&2)?'Local MAC · verify':'Available','',true);
+  }
+  for(const item of savedRows){
+    if(ipv4(item.ip)===router) error='The original CSV contains the router IP. Check the LAN settings.';
+    row(item,'Saved · retained','frozen',false);
+  }
+  selected=new Set(eligible.filter(x=>selected.has(x.key)).map(x=>x.key));
+  $('empty').hidden=$('rows').rows.length>0;
+  if(error)messages.push(error);
+  if(conflicts)messages.push(conflicts+' conflicting '+(conflicts===1?'lease':'leases')+' excluded. Check the device and IP on the router.');
+  if(data.skipped)messages.push(data.skipped+' duplicate, non-IPv4 or unsupported '+(data.skipped===1?'line':'lines')+' skipped.');
+  if(data.output.length && !hasBase)messages.push('Load the original CSV or confirm the reservation list is empty.');
+  if(data.output.length && (!poolOK || !Number.isSafeInteger(lim) || lim<1))messages.push('Enter the router IP, IPv4 pool and rule limit to enable export.');
+  $('status').textContent=messages.join('\n'); $('status').className='status'+(error||conflicts?' error':'');
+  canMerge=!error&&hasBase&&poolOK&&Number.isSafeInteger(lim)&&lim>0;
+  counts();
+}
+async function loadFile(isCSV) {
+  const field=$(isCSV?'csvFile':'leaseFile');
+  const file=field.files[0];field.value='';
+  if(!file)return;
+  const token=isCSV?++csvRequest:++leaseRequest;
+  const current=()=>token===(isCSV?csvRequest:leaseRequest);
+  if(isCSV){ oldText=null;$('noCSV').checked=false;$('csvName').textContent=file.name }
+  else $('leases').value='';
+  pending++; problem=''; selected.clear(); render();
+  try {
+    if(file.size>2097152) throw Error('Choose a lease file or CSV under 2 MB.');
+    const text=await file.text();
+    if(!current())return;
+    if(isCSV)oldText=text;
+    else $('leases').value=text;
+  }catch(e){ if(current())problem=e.message || 'The selected file could not be read.' }
+  finally{pending--; render()}
+}
+$('pickCSV').onclick=()=>$('csvFile').click();
+$('pickLeases').onclick=()=>$('leaseFile').click();
+$('csvFile').onchange=()=>loadFile(true);
+$('leaseFile').onchange=()=>loadFile(false);
+$('noCSV').onchange=()=>{
+  csvRequest++;oldText=null;problem='';$('csvName').textContent='Choose the router’s unedited export';selected.clear();render()
+};
+$('leases').oninput=()=>{leaseRequest++;problem='';selected.clear();render()};
+for (const id of ['gateway','low','high','limit']) $(id).oninput=render;
+$('clear').onclick=()=>{selected.clear();render()};
+$('export').onclick=()=>{
+  render();if($('export').disabled)return;
+  const lines=[header,...savedRows.map(x=>x.raw),...eligible.filter(x=>selected.has(x.key)).map(x=>x.mac+','+x.ip+',,')];
+  const url=URL.createObjectURL(new Blob([lines.join('\n')+'\n'],{type:'text/csv;charset=utf-8'}));
+  const a=document.createElement('a'); a.download='dhcp_manual_merged.csv';a.href=url;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),10000);
+};
+render();
+</script>
+</body></html>

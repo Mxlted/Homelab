@@ -1,310 +1,199 @@
-# ASUS Router DHCP Lease Persistence Guide
+# Keep DHCP addresses after an ASUS router reboot
 
-This guide explains how to make DHCP leases survive a reboot or short power loss on an ASUS router running ASUSWRT-Merlin.
+Use **DHCP reservations** for devices that need the same IPv4 address every time. For everyone else, an optional Asuswrt-Merlin script keeps the live lease table in RAM and saves a copy to JFFS. After a reboot or power outage, the router can recover those assignments before dnsmasq starts.
 
-By default, ASUS stores the active DHCP lease file in a temporary location. After a reboot or power cut, that temporary file can be lost. This can cause the router to rebuild its DHCP lease table from scratch, which may increase the chance of devices receiving IP addresses that were recently used by other devices.
+> [!IMPORTANT]
+> **Already using the old `/jffs/dnsmasq.leases` symlink?** Follow [Migrate from the old symlink](#migrate-from-the-old-symlink). Leave the link and its target in place until the reboot. The old uninstall commands can leave a dangling link and cause dnsmasq to recreate an empty file.
 
-This guide moves the DHCP lease file to `/jffs`, which survives reboots, and then links the normal lease file path back to that saved file.
+| What you need | Where to start |
+| --- | --- |
+| Fixed addresses for servers, printers or other known devices | [Reserve an address](#reserve-an-address) |
+| Recovery of unreserved leases on a new setup | [Prepare the router](#prepare-the-router), then [Fresh install](#fresh-install) |
+| Replace the original JFFS link without discarding the current leases | [Migrate from the old symlink](#migrate-from-the-old-symlink) |
+| Check the result or go back to standard DHCP | [Verify recovery](#verify-recovery) or [Remove the snapshot helper](#remove-the-snapshot-helper) |
 
-## What This Does
+This guide assumes the ASUS router serves DHCP on the main LAN. On Windows, run `ipconfig /all` and check **DHCP Server** for your active adapter. If another device serves DHCP, configure reservations there. This guide covers LAN IPv4 addresses only.
 
-This setup makes the DHCP lease file persistent across router reboots.
+## Reserve an address
 
-After setup:
+1. Open **LAN → DHCP Server** on the main router. Set **Enable Manual Assignment** to **Yes**.
+2. Select the device, verify its MAC address, and keep its current IP if it is in the DHCP pool. Click **+**, then **Apply**.
+3. Reload the page and confirm the entry is saved. Reconnect the client and check its address. A saved rule still applies when the active lease list is empty. [ASUS instructions](https://www.asus.com/support/faq/1000906/)
 
-```sh
-/var/lib/misc/dnsmasq.leases
-```
+For a bridged VM or LXC, use the MAC the router sees for that guest. Leave hosts with manually configured static addresses outside the dynamic pool. On Wi-Fi, a fixed private MAC works. A rotating MAC can make the same device look like a new client.
 
-points to:
+The [default 24-hour lease](https://www.asus.com/support/faq/1011703/) is a reasonable starting point. Extending it cannot recover a lost lease table. If reservations cover all the devices you care about, you can stop here. Existing symlink users can [switch to reservations alone](#switch-to-reservations-alone).
 
-```sh
-/jffs/dnsmasq.leases
-```
+<details>
+<summary>Optional shortcut for many reservations</summary>
 
-That means when the router DHCP service writes lease updates, it writes them directly to the persistent file in `/jffs`.
+[Merlin 3006.102.8](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/Changelog-3006.txt#L84-L100) added CSV import and export to this firmware family. Use the steps below if your DHCP page has these controls.
 
-## What This Does Not Do
+**If you use VPN Fusion per-device policies, add reservations individually.** In 3006.102.9, [importing a CSV](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/www/Advanced_DHCP_Content.asp#L769-L881) replaces the list and clears VPN fields. [Applying the changes](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/www/Advanced_DHCP_Content.asp#L420-L436) can then rewrite those policies.
 
-This guide does not extend DHCP lease time.
+1. Export your current reservations and keep the original CSV as a backup.
+2. Open [merlin-reservations.html](./merlin-reservations.html) on GitHub, choose **Download raw file**, and open the saved HTML file in your browser. It runs locally.
+3. With LAN-only SSH enabled, run `cat /var/lib/misc/dnsmasq.leases` on the router and paste only its output into the tool. Keep lease files and exports private.
+4. Load the original CSV or confirm that the list is empty. Enter the router IP, pool and rule limit shown on the router. Select recognized devices with stable MACs. Resolve conflicts before importing.
+5. Download the merged CSV. Check that it includes every original entry you want to keep. In **LAN → DHCP Server**, enable manual assignment, import it, review the complete list, then click **Apply**.
 
-It does not change leases to 30 days.
+</details>
 
-It does not replace proper DHCP reservations.
+## How snapshots work
 
-For devices that must always keep the same IP address, such as servers, NAS devices, printers, cameras, Proxmox, Home Assistant, or gaming PCs, you should still use DHCP reservations in the ASUS router.
+| Location | Purpose |
+| --- | --- |
+| `/var/lib/misc/dnsmasq.leases` | Regular RAM file used by dnsmasq and the ASUS lease viewer |
+| `/jffs/merlin-lease-cache/ipv4.snapshot` | Checked copy of eligible dynamic IPv4 leases |
+| `/jffs/scripts/merlin-lease-cache.sh` | Helper used by two Merlin hooks |
 
-## Requirements
+Every five minutes, the helper refreshes the live table and checks for changes. It normally skips writes when only the countdowns change. It writes a new snapshot to a temporary file on JFFS, checks the copy, then renames it into place. At startup it checks the saved data and LAN settings and restores only if the live path is missing. Even an empty RAM file is left alone.
 
-- ASUS router running ASUSWRT-Merlin
-- JFFS custom scripts enabled
-- SSH access to the router
+- **Sudden power loss** can lose changes since the last successful save. With a working schedule, that is usually up to five minutes. A failed save extends the window. Use reservations wherever that would cause a problem.
+- **Lease timing** depends on the clock. Merlin stores [remaining seconds](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/dnsmasq/src/lease.c#L150-L164). The helper subtracts elapsed time when both timestamps are trustworthy. Before time sync, it reuses the saved durations and logs a warning. This can hold addresses longer than intended. With a synced clock it refreshes nonempty snapshots about every six hours even when assignments stay the same.
+- **Compatibility** requires one standard main LAN `dhcp-range=lan` IPv4 pool and the default lease path. The helper skips reserved addresses, IPv6 and separate guest or SDN lease files. It rejects custom lease paths, external DHCP host lists and configuration includes.
 
-## Step 1: Enable JFFS Custom Scripts
+## Prepare the router
 
-Log into the ASUS router web interface.
+Complete these steps for both a fresh install and a migration.
 
-Go to:
-
-```text
-Administration > System
-```
-
-Enable:
-
-```text
-Enable JFFS custom scripts and configs: Yes
-```
-
-Do not enable JFFS formatting unless you intentionally want to wipe the JFFS partition.
-
-Leave this disabled unless needed:
-
-```text
-Format JFFS partition at next boot: No
-```
-
-Click **Apply**.
-
-## Step 2: Enable SSH
-
-Still under:
-
-```text
-Administration > System
-```
-
-Enable SSH:
-
-```text
-Enable SSH: LAN only
-```
-
-The default SSH port is usually:
-
-```text
-22
-```
-
-Click **Apply**.
-
-## Step 3: SSH Into the Router
-
-From your PC, open Terminal, PowerShell, or Windows Terminal.
-
-Use your ASUS router IP address.
-
-Example:
+1. Back up the router settings and [JFFS partition](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/wiki/JFFS#backing-up-the-jffs-partition) under **Administration → Restore/Save/Upload Setting**.
+2. Under **Administration → System**, enable **JFFS custom scripts and configs** and set SSH to **LAN only**. Leave **Format JFFS partition at next boot** set to **No**.
+3. From your PC, connect using your router's username and LAN IP, for example `ssh admin@192.168.1.1`. Run these checks on the router.
 
 ```sh
-ssh admin@192.168.1.1
-```
-
-If your ASUS router uses a different LAN IP, use that instead.
-
-Example:
-
-```sh
-ssh admin@192.168.1.254
-```
-
-Log in with your ASUS router username and password.
-
-## Step 4: Create the Scripts Folder
-
-Run:
-
-```sh
+df -k /jffs
 mkdir -p /jffs/scripts
-```
-
-## Step 5: Copy the Current DHCP Lease File to JFFS
-
-Run:
-
-```sh
-cp -fp /var/lib/misc/dnsmasq.leases /jffs/dnsmasq.leases
-```
-
-This saves the current DHCP lease table to persistent storage.
-
-## Step 6: Create the dnsmasq.postconf Script
-
-Run:
-
-```sh
-cat > /jffs/scripts/dnsmasq.postconf << 'EOF'
-#!/bin/sh
-
-ln -sf /jffs/dnsmasq.leases /var/lib/misc/dnsmasq.leases
-EOF
-```
-
-This script runs when dnsmasq starts or reloads. It makes the normal lease file path point to the persistent lease file in `/jffs`.
-
-## Step 7: Make the Script Executable
-
-Run:
-
-```sh
-chmod a+rx /jffs/scripts/*
-```
-
-## Step 8: Restart dnsmasq
-
-Run:
-
-```sh
-service restart_dnsmasq
-```
-
-## Step 9: Verify the Symlink
-
-Run:
-
-```sh
 ls -l /var/lib/misc/dnsmasq.leases
+ls -ld /jffs/scripts/dnsmasq.postconf /jffs/scripts/services-start
+ls -ld /jffs/scripts/merlin-lease-cache.sh /jffs/merlin-lease-cache
+cru l
 ```
 
-You should see something similar to:
+Confirm JFFS is mounted with free space. Missing hooks or helper files are normal on a first install. If a hook is a symlink, an add-on manages it, or the helper paths or `HomelabLeases` job already exist, review that setup before changing anything.
+
+4. Open [merlin-lease-cache.sh](./merlin-lease-cache.sh) on GitHub and select **Download raw file**. Keep Unix LF line endings. From a **second terminal on your PC**, in the download directory, upload the file. Substitute your username and IP. The [`-O` option](https://man.openbsd.org/scp#O) works with modern OpenSSH clients on routers without SFTP.
+
+```powershell
+scp -O .\merlin-lease-cache.sh admin@192.168.1.1:/jffs/scripts/merlin-lease-cache.sh
+```
+
+5. Back in the **router SSH session**, check the script.
+
+```sh
+sh -n /jffs/scripts/merlin-lease-cache.sh &&
+    chmod 700 /jffs/scripts/merlin-lease-cache.sh
+```
+
+Choose one path below. For a reboot test, note the MAC and IP of an unreserved wired client now. Unplug its network cable without releasing the lease and keep it offline until verification.
+
+## Fresh install
+
+Use this path if `/var/lib/misc/dnsmasq.leases` is a regular file. If it is missing, confirm DHCP is enabled and connect a client first. If `ls -l` shows an arrow, check the [migration instructions](#migrate-from-the-old-symlink).
+
+```sh
+sh /jffs/scripts/merlin-lease-cache.sh save &&
+    sh /jffs/scripts/merlin-lease-cache.sh check
+```
+
+Look for `Valid snapshot` and a plausible lease count. Zero is expected if all clients are reserved. If either command fails, resolve the error before proceeding. Continue to [Install the hooks](#install-the-hooks).
+
+## Migrate from the old symlink
+
+1. Complete [Prepare the router](#prepare-the-router). **Skip the fresh install commands.** In the router SSH session, confirm where the link points and inspect the existing hook.
+
+```sh
+readlink /var/lib/misc/dnsmasq.leases
+ls -l /jffs/dnsmasq.leases
+cat /jffs/scripts/dnsmasq.postconf
+```
+
+2. The first command should print `/jffs/dnsmasq.leases`. The target must be a regular file. If the target is missing or the link points elsewhere, stop and inspect the existing setup. If the live file is already regular, use [Fresh install](#fresh-install) and remove any leftover link command when editing the hook.
+3. While the original link is still active, use `seed` to create the new snapshot from the current leases.
+
+```sh
+sh /jffs/scripts/merlin-lease-cache.sh seed &&
+    sh /jffs/scripts/merlin-lease-cache.sh check
+```
+
+4. Confirm `Valid snapshot` and the expected number of unreserved leases. If the check fails, leave the old hook and files in place. If it passes, [install both hooks](#install-the-hooks) and reboot normally. **Keep the live symlink and `/jffs/dnsmasq.leases` intact.** Only the command that creates the link changes before reboot.
+
+## Install the hooks
+
+Use `vi` or your preferred editor. Start a new hook with `#!/bin/sh` on the first line. In existing hooks, keep all unrelated commands. Add each line once, before any final `exit`.
+
+### 1. Restore before dnsmasq starts
+
+Open `vi /jffs/scripts/dnsmasq.postconf`. If migrating, find this **old line** and replace only that line. Do not run it.
 
 ```text
-/var/lib/misc/dnsmasq.leases -> /jffs/dnsmasq.leases
-```
-
-If you see that, the setup is working.
-
-## Step 10: Verify the Persistent Lease File Exists
-
-Run:
-
-```sh
-ls -l /jffs/dnsmasq.leases
-```
-
-You can also view the current leases:
-
-```sh
-cat /jffs/dnsmasq.leases
-```
-
-## Full Command Block
-
-Use this if you want to run the full setup from SSH:
-
-```sh
-mkdir -p /jffs/scripts
-
-cp -fp /var/lib/misc/dnsmasq.leases /jffs/dnsmasq.leases
-
-cat > /jffs/scripts/dnsmasq.postconf << 'EOF'
-#!/bin/sh
-
 ln -sf /jffs/dnsmasq.leases /var/lib/misc/dnsmasq.leases
-EOF
-
-chmod a+rx /jffs/scripts/*
-
-service restart_dnsmasq
-
-ls -l /var/lib/misc/dnsmasq.leases
 ```
 
-## How It Works After a Reboot or Power Loss
-
-When the router reboots:
-
-1. The temporary runtime directories are recreated.
-2. dnsmasq starts.
-3. ASUSWRT-Merlin runs `/jffs/scripts/dnsmasq.postconf`.
-4. The script recreates the symlink.
-5. dnsmasq writes lease updates to `/jffs/dnsmasq.leases`.
-
-Because `/jffs/dnsmasq.leases` survives reboots, the DHCP lease table is preserved instead of starting empty.
-
-## Do You Need a Cron Job?
-
-No.
-
-A cron job is not needed for this setup.
-
-Once the symlink is active, `/jffs/dnsmasq.leases` becomes the live lease file. dnsmasq updates it automatically whenever DHCP leases are added, renewed, changed, or expired.
-
-## How Often Are Leases Updated?
-
-The lease file updates whenever dnsmasq changes the DHCP lease table.
-
-Common reasons include:
-
-- A device gets a new DHCP lease
-- A device renews its current lease
-- A lease expires
-- A device changes hostname or client ID
-- A device receives a different IP address
-
-Most DHCP clients try to renew their lease at about 50% of the lease time.
-
-For example, if the lease time is 24 hours, many devices try to renew around 12 hours.
-
-## How to Check If the File Is Updating
-
-Check the timestamp:
+Use the following line for both setups. Place it after any commands that adjust the DHCP configuration. Keep it in the foreground so [Merlin waits for the restore](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/wiki/Custom-config-files#postconf-scripts) before starting dnsmasq. The hook continues if a snapshot is missing or invalid.
 
 ```sh
-ls -l /jffs/dnsmasq.leases
+sh /jffs/scripts/merlin-lease-cache.sh restore || :
 ```
 
-View current leases:
+### 2. Schedule saves at boot
+
+Open `vi /jffs/scripts/services-start`. Add this line to register the [cron job](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/others/cru#L8-L27) each time the router starts.
 
 ```sh
-cat /jffs/dnsmasq.leases
+cru a HomelabLeases "*/5 * * * * sh /jffs/scripts/merlin-lease-cache.sh auto"
 ```
 
-Watch the file live:
+### 3. Check both hooks and reboot
 
 ```sh
-watch -n 5 'ls -l /jffs/dnsmasq.leases && cat /jffs/dnsmasq.leases'
+sh -n /jffs/scripts/dnsmasq.postconf &&
+    sh -n /jffs/scripts/services-start &&
+    chmod u+x /jffs/scripts/dnsmasq.postconf /jffs/scripts/services-start &&
+    echo "Both hooks passed the syntax check"
 ```
 
-You can force a client to renew by disconnecting and reconnecting Wi-Fi, or by running this on Windows:
+Wait for the success message. If you delayed the reboot or changed LAN settings, repeat the initial `seed` or `save` and `check` commands for your path. Then **reboot the router from the web interface**. A full reboot clears the old RAM symlink and runs `services-start`. Restarting only dnsmasq can leave the symlink in place.
 
-```bat
-ipconfig /release
-ipconfig /renew
-```
+## Verify recovery
 
-## Important Notes
-
-This helps preserve DHCP leases after a short outage or reboot.
-
-It does not guarantee that every device will always keep the same IP forever.
-
-For important devices, use DHCP reservations.
-
-Recommended approach:
-
-- Use this guide to preserve the live DHCP lease table across reboots.
-- Use DHCP reservations for devices that must never change IP addresses.
-- Leave DHCP lease duration alone unless you specifically need longer leases.
-
-## Undo Instructions
-
-To remove this setup, SSH into the router and run:
+Reconnect from another device while the test client is still offline.
 
 ```sh
-rm -f /jffs/scripts/dnsmasq.postconf
-rm -f /jffs/dnsmasq.leases
-service restart_dnsmasq
+live=/var/lib/misc/dnsmasq.leases
+ls -l "$live"
+[ -f "$live" ] && [ ! -L "$live" ] && echo "Regular RAM file"
+cru l | grep HomelabLeases
+sh /jffs/scripts/merlin-lease-cache.sh check
+cat "$live"
 ```
 
-Then verify:
+- Expect `Regular RAM file`, one `HomelabLeases` job and `Valid snapshot`. If you still see an arrow to JFFS, leave the target in place and check for another command recreating the link.
+- Find the offline client's MAC and IP in the **live file** before reconnecting it. This shows the router recovered the lease. Seeing the same IP only after reconnecting could also mean the router assigned it again.
+- Reconnect the client and confirm it gets a lease. Check a reserved device separately. For errors, look for `lease-cache` in **System Log → General Log**.
+- **After migration**, archive the old `/jffs/dnsmasq.leases` only after the checks pass. The new snapshot is `/jffs/merlin-lease-cache/ipv4.snapshot`.
+
+Before future planned reboots or after changing the DHCP pool, gateway or reservations, save a fresh copy. The helper ignores snapshots that no longer match the LAN configuration.
 
 ```sh
-ls -l /var/lib/misc/dnsmasq.leases
+sh /jffs/scripts/merlin-lease-cache.sh save &&
+    sh /jffs/scripts/merlin-lease-cache.sh check
 ```
 
-It should no longer point to `/jffs/dnsmasq.leases`.
+Disable SSH when you are finished if you normally keep it off.
 
-## Reference
+## Remove the snapshot helper
 
-This guide is based on ASUSWRT-Merlin DHCP lease persistence behavior using `dnsmasq.postconf` and a persistent lease file stored in `/jffs`.
+1. Run `cru d HomelabLeases`. Remove only the `cru a HomelabLeases` line from `services-start` and the helper's `restore` line from `dnsmasq.postconf`.
+2. Check both hooks with `sh -n` and confirm `cru l` no longer lists the job. Leave the live RAM lease file alone.
+3. Once any running save has finished, archive the helper and snapshot. The next reboot starts with ordinary dynamic DHCP. Your manual reservations remain in effect.
+
+### Switch to reservations alone
+
+If you still use the original symlink and want to skip snapshots, save your reservations and back up JFFS. Remove only the old `ln -sf` line shown above from `/jffs/scripts/dnsmasq.postconf`. Run `sh -n /jffs/scripts/dnsmasq.postconf`, then reboot normally. The dynamic table starts fresh. Confirm the live path is a regular file and your reservations work before archiving `/jffs/dnsmasq.leases`.
+
+## Why keep the live file in RAM?
+
+The [ASUS lease viewer](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/httpd/web.c#L7968-L7996) reads a fixed path. The old symlink preserved that path, but every live rewrite went to flash. Dnsmasq [truncates the file](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/dnsmasq/src/lease.c#L304-L338) before [flushing the replacement data](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/dnsmasq/src/lease.c#L441-L446). A power cut in between can leave an incomplete file. The snapshot method keeps the previous copy in place while it prepares the next one.
+
+The reference model is the [GT-AXE16000 running Merlin 3006.102.9](https://sourceforge.net/projects/asuswrt-merlin/files/GT-AXE16000/Release/). The helper was tested in an isolated Linux network with BusyBox clients, simulated NVRAM and the release's dnsmasq 2.93 built with [Merlin's lease timer options](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng/blob/69838e4a60564e5550e97f11d8a8cf2c6260c4f0/release/src/router/Makefile#L4218-L4228). Physical router startup and power loss have not been tested.

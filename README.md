@@ -79,6 +79,7 @@ Infrastructure provisioning, service configuration, troubleshooting, and hardwar
 | File | Description |
 |------|-------------|
 | [adguardhome-filters.md](./server-setup/adguardhome-filters.md) | AdGuard Home configuration - OISD small blocklist plus custom block/allow rules for tracking domains and service-specific allowlists |
+| [asus-dhcp-lease.md](./server-setup/asus-dhcp-lease.md) | Asuswrt-Merlin DHCP reservations, lease snapshots and migration from the old JFFS symlink |
 | [current-proxmox-nfs-mount.md](./server-setup/current-proxmox-nfs-mount.md) | Legacy TrueNAS NFS/fstab configuration (historical reference; no longer in use) |
 | [docker-lxc-fix.md](./server-setup/docker-lxc-fix.md) | Fix for OCI runtime error (`net.ipv4.ip_unprivileged_port_start`) in Proxmox LXC - AppArmor unconfined profile and module masking |
 | [portainer-fix.md](./server-setup/portainer-fix.md) | Docker daemon config resolving Portainer API compatibility - includes `min-api-version`, log rotation, Nvidia runtime, and IPv6 settings |
