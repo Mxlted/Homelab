@@ -15,6 +15,8 @@ store=/jffs/merlin-lease-cache
 saved=$store/ipv4.snapshot
 work=/tmp/merlin-lease-cache.$$
 mode=${1:-}
+handoff=/var/run/merlin-lease-handoff
+transfer=0
 
 note() {
     printf '%s\n' "$*" >&2
@@ -32,8 +34,13 @@ clock() {
 
 case "$mode" in
     restore)
-        # Even an empty runtime table belongs to this boot. Never roll it back.
-        [ ! -e "$live" ] && [ ! -L "$live" ] || exit 0
+        # Only the installer can request the one-time handoff. Ordinary
+        # restores always leave existing files (including empty files) alone.
+        if [ -L "$live" ] && [ -f "$handoff/pid" ]; then
+            transfer=1
+        else
+            [ ! -e "$live" ] && [ ! -L "$live" ] || exit 0
+        fi
         [ -f "$saved" ] || exit 0
         ;;
     save|auto|seed|check) ;;
@@ -127,8 +134,48 @@ read_snapshot() {
     case "$stamp" in ''|*[!0-9]*) return 1 ;; esac
 }
 
+# Allow new arrivals and timer changes, but check the original hardware
+# address (or IAID), IP and client ID together throughout the handoff.
+contains_assignments() {
+    awk '
+        $1 ~ /^[0-9]+$/ && NF >= 5 {
+            id=$2 SUBSEP $3 SUBSEP $5
+            if (FILENAME==ARGV[1]) need[id]=1
+            else delete need[id]
+        }
+        END { for (id in need) exit 1 }
+    ' "$1" "$2"
+}
+
 if [ "$mode" = restore ] || [ "$mode" = check ]; then
     read_snapshot || fail "No usable snapshot for this LAN. Check the checksum and DHCP configuration."
+    if [ "$transfer" = 1 ]; then
+        # Merlin blocks here after stopping the old daemon and before opening
+        # the new lease file. Use the FINAL full table, not the filtered cache.
+        old=/jffs/dnsmasq.leases
+        [ ! -L "$handoff" ] && [ ! -L "$old" ] && [ -f "$old" ] &&
+            [ "$(readlink "$live")" = "$old" ] || fail "Unexpected migration link."
+        read -r previous owner < "$handoff/pid" || fail "No migration PID."
+        case "$previous" in ''|*[!0-9]*|0*|1) fail "Bad migration PID." ;; esac
+        case "$owner" in ''|*[!0-9]*|0*|1) fail "Bad installer PID." ;; esac
+        [ -d "/proc/$owner" ] || fail "Installer no longer running. Leaving the link intact."
+        # A stopped process can still be waiting for init to reap it. A
+        # dropped-privilege daemon may also leave its own stale PID file.
+        { grep -q '^State:.*Z' "/proc/$previous/status" 2>/dev/null || [ ! -d "/proc/$previous" ]; } &&
+            { [ ! -s "$pidfile" ] || [ "$(cat "$pidfile")" = "$previous" ]; } ||
+            fail "Main dnsmasq has not stopped. Leaving the link intact."
+        dir=${live%/*}/.lease-transfer.$$
+        mkdir "$dir" || fail "Cannot stage lease handoff in RAM."
+        pending=$dir
+        cp -p "$old" "$dir/new" && cmp -s "$dir/new" "$old" ||
+            fail "Full lease copy failed. Leaving the link intact."
+        contains_assignments "$handoff/before" "$dir/new" ||
+            fail "Assignments changed during migration. Leaving the link intact."
+        [ "$(readlink "$live")" = "$old" ] && mv -f "$dir/new" "$live" ||
+            fail "Could not replace the original lease link."
+        note "Copied the complete final lease table to RAM."
+        exit 0
+    fi
     now=$(clock) || exit 1
     age=0
     if [ "$stamp" -gt 0 ] && [ "$now" -ge "$stamp" ]; then
@@ -162,6 +209,9 @@ else
     [ ! -L "$live" ] || fail "Live leases are linked. See migration instructions."
 fi
 [ -f "$live" ] || fail "Main lease table missing."
+if [ "$mode" = seed ]; then
+    filter_rows 0 "$live" >/dev/null || fail "Unexpected live lease format. No refresh requested."
+fi
 read -r pid < "$pidfile" || fail "No main dnsmasq PID."
 case "$pid" in ''|*[!0-9]*|0*|1) fail "Invalid dnsmasq PID." ;; esac
 [ "$(cat "/proc/$pid/comm")" = dnsmasq ] || fail "Main dnsmasq is not running."
@@ -173,6 +223,10 @@ cp "$live" "$work/raw" || fail "Cannot read RAM leases."
 sleep 1
 cmp -s "$live" "$work/raw" && [ "$(cat "$pidfile")" = "$pid" ] &&
     [ "$(scope)" = "$key" ] || fail "Leases or settings changed during capture. Retry later."
+if [ -f "$handoff/pid" ]; then
+    contains_assignments /jffs/dnsmasq.leases "$work/raw" ||
+        fail "Some assignments changed during restart. Initial snapshot retained."
+fi
 filter_rows 0 "$work/raw" > "$work/filtered" || fail "Unexpected lease format. Previous snapshot retained."
 sort "$work/filtered" > "$work/rows" || fail "Cannot sort leases."
 
