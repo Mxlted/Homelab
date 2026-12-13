@@ -4,6 +4,7 @@
 set -eu
 umask 077
 export LC_ALL=C
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 scripts=/jffs/scripts
 live=/var/lib/misc/dnsmasq.leases
 old=/jffs/dnsmasq.leases
@@ -26,6 +27,14 @@ added_job=0
 strategy=save
 
 fail() { echo "Stopped. $*" >&2; exit 1; }
+# Merlin's ash omits the optional command builtin. Check the firmware
+# directories directly, including symlinks to BusyBox and rc applets.
+has_tool() {
+    for bin in /sbin /bin /usr/sbin /usr/bin; do
+        if [ -f "$bin/$1" ] && [ -x "$bin/$1" ]; then return 0; fi
+    done
+    return 1
+}
 regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
 absent() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
 legacy() { [ "$(readlink "$live" 2>/dev/null)" = "$old" ] && regular "$old"; }
@@ -162,11 +171,11 @@ build_hook() {
     sh -n "$runtime/$kind" || fail "Generated $kind failed the shell syntax check."
 }
 
+for cmd in nvram cru flock awk cmp readlink service md5sum df sort sync; do
+    has_tool "$cmd" || fail "Cannot find an executable $cmd in $PATH."
+done
 awk '/^Uid:/ && $3=="0" { root=1 } END { if (!root) exit 1 }' /proc/self/status ||
     fail "Use the router administrator SSH account."
-for cmd in nvram cru flock awk cmp readlink service md5sum; do
-    command -v "$cmd" >/dev/null || fail "Required command unavailable: $cmd"
-done
 [ "$(nvram get jffs2_scripts)" = 1 ] || fail "Enable JFFS custom scripts and configs under Administration > System."
 awk '$2=="/jffs" && $4 ~ /(^|,)rw(,|$)/ { ok=1 } END { if (!ok) exit 1 }' /proc/mounts ||
     fail "A writable /jffs mount is required."
